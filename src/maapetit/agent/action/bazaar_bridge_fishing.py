@@ -109,6 +109,7 @@ from maapetit.agent.game_keys import Binding
 from maapetit.agent.navigation.beacon_nav import VK_LSHIFT, _is_sprinting
 from maapetit.agent.navigation import controller as _nav_ctrl
 from maapetit.agent.navigation.controller import ForegroundInput
+from maapetit.agent.navigation.humanize import steer_camera
 from maapetit.agent.protocols import (
     DialogueDetectorProtocol,
     FishingVisionProtocol,
@@ -381,9 +382,8 @@ class BazaarBridgeFishingAction(CustomAction):
         Directly measures exact world yaw from the Bird's-Eye bridge atlas so a 180-deg turn
         never stops early at 90/140 deg and never steps forward mid-rotation.
 
-        All `relative_camera()` calls below pass `humanize=False`: this loop already paces and
-        converges its own corrections each tick, and stacking humanized sub-stepping on top
-        would slow convergence toward `target_yaw_deg`.
+        Camera yaw steps route through `steer_camera()` (single-shot under `Instant`,
+        compact zero-arc sub-steps when `MouseMotionSpeed` is enabled).
         """
         adapter.release()
         last_xy = hint_xy
@@ -415,7 +415,7 @@ class BazaarBridgeFishingAction(CustomAction):
                     dx = int(max(-240, min(240, round(err_deg * 8.2))))
                     if abs(dx) < 18:
                         dx = 18 * turn_sign
-                _nav_ctrl.relative_camera(runtime.controller, dx, 0, humanize=False)
+                steer_camera(runtime.controller, dx, 0, dispatch=_nav_ctrl.relative_camera)
                 runtime.sleep(0.065 if abs(err_deg) > 25.0 else 0.10)
             else:
                 blind_ticks += 1
@@ -434,7 +434,7 @@ class BazaarBridgeFishingAction(CustomAction):
                         self._hold_key_timed(adapter, "forward", 0.50)
                         pitch_to_top_down(runtime, adapter, _BAZAAR_MODE_CONFIG, steps=3, dy_step=180)
                         continue
-                _nav_ctrl.relative_camera(runtime.controller, turn_sign * 175, 0, humanize=False)
+                steer_camera(runtime.controller, turn_sign * 175, 0, dispatch=_nav_ctrl.relative_camera)
                 runtime.sleep(0.065)
 
         pitch_to_top_down(runtime, adapter, _BAZAAR_MODE_CONFIG, steps=2, dy_step=160)
@@ -463,8 +463,8 @@ class BazaarBridgeFishingAction(CustomAction):
         measured `pose.yaw_deg`, continuously keeps camera yaw aligned to `target_yaw_deg`, and
         uses two-speed LShift sprint (sprint > 165 px, walk <= 145 px) for zero-overshoot arrival.
 
-        The yaw-hold `relative_camera()` call passes `humanize=False`: it is a damped per-tick
-        correction already paced by `last_yaw_at`, not a one-off turn.
+        The yaw-hold correction routes through `steer_camera()` for compact zero-arc smoothing
+        when `MouseMotionSpeed` is enabled (single-shot under `Instant`).
         """
         adapter.release()
         last_xy = hint_xy
@@ -567,7 +567,7 @@ class BazaarBridgeFishingAction(CustomAction):
                 if abs(yaw_err) > 6.0 and (now_m - last_yaw_at) >= 0.22:
                     yaw_dx = int(max(-140, min(140, round(yaw_err * 6.5))))
                     if abs(yaw_dx) >= 16:
-                        _nav_ctrl.relative_camera(runtime.controller, yaw_dx, 0, humanize=False)
+                        steer_camera(runtime.controller, yaw_dx, 0, dispatch=_nav_ctrl.relative_camera)
                         last_yaw_at = now_m
 
                 # Project world delta into current camera (right, forward) axes.

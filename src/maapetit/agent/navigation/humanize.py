@@ -1,15 +1,14 @@
-"""Humanized reticle aiming motion and UI click-box jitter helpers.
+"""Humanized reticle aiming, closed-loop camera steering, and UI click-box jitter helpers.
 
 Isolated in a dedicated module so fork rebases onto upstream `main` stay
-minimal-conflict: upstream `controller.py`, `fishing_shared.py`, and
-`options/Runtime.json` remain untouched.
+minimal-conflict: upstream `controller.py` and `options/Runtime.json` remain untouched.
 """
 from __future__ import annotations
 
 import math
 import os
 import random
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from typing import TypedDict
 
 from maapetit.agent.navigation import controller as _ctrl
@@ -61,6 +60,43 @@ RETICLE_MOTION_PRESETS: dict[str, ReticleProfile | None] = {
         "jitter": 0.003,
         "arc_ratio": 0.03,
         "max_arc": 8.0,
+    },
+}
+
+# Short, zero-arc sub-stepping for closed-loop camera steering (coastal patrol,
+# SmoothTurnServo, bazaar bridge, 3D beacon nav, pitch-down). Keeps latency ~15-45ms
+# while smoothing visible per-tick camera snaps.
+STEER_MOTION_PRESETS: dict[str, ReticleProfile | None] = {
+    "instant": None,
+    "brisk": {
+        "min_dist": 20.0,
+        "min_steps": 2,
+        "max_steps": 3,
+        "step_span": 95.0,
+        "interval": 0.011,
+        "jitter": 0.002,
+        "arc_ratio": 0.0,
+        "max_arc": 0.0,
+    },
+    "natural": {
+        "min_dist": 18.0,
+        "min_steps": 3,
+        "max_steps": 4,
+        "step_span": 70.0,
+        "interval": 0.010,
+        "jitter": 0.002,
+        "arc_ratio": 0.0,
+        "max_arc": 0.0,
+    },
+    "relaxed": {
+        "min_dist": 16.0,
+        "min_steps": 3,
+        "max_steps": 5,
+        "step_span": 55.0,
+        "interval": 0.011,
+        "jitter": 0.0025,
+        "arc_ratio": 0.0,
+        "max_arc": 0.0,
     },
 }
 
@@ -215,49 +251,114 @@ def reticle_motion_steps(
     yield from planned
 
 
-def reticle_camera(
+def _smooth_camera(
     controller: _ctrl.ControllerProtocol,
     dx: int,
     dy: int,
     *,
+    presets: dict[str, ReticleProfile | None],
     speed: str | None = None,
+    dispatch: Callable[..., bool] | None = None,
+    split_instant: bool = False,
+    complete_on_abort: bool = False,
 ) -> bool:
-    """Move the fishing cast reticle smoothly according to `MouseMotionSpeed`.
+    """Shared smooth sub-step dispatcher for reticle and closed-loop camera steering.
 
-    Always dispatches sub-steps via `_ctrl.relative_camera(..., humanize=False)` so
-    existing `controller.relative_camera` mocks and per-step `ClipCursor` confinement work
-    unchanged. Returns False immediately if a pause/focus-lost generation bump occurs
-    mid-gesture so callers can clear stale calibration history.
+    `dispatch` defaults to `None` and resolves `_ctrl.relative_camera` at call time so
+    both module-level and controller-level test mocks intercept every sub-step.
+    When `complete_on_abort=True`, a mid-gesture focus-lost generation bump (while the
+    task is not stopped) flushes the remaining delta in one shot so callers' accumulated
+    yaw counters (`sent_yaw_dx`, `turn_in_place_yaw_accum`) stay exact.
     """
     if type(dx) is not int or type(dy) is not int:
         return False
     if dx == 0 and dy == 0:
         return True
 
+    send = dispatch if dispatch is not None else _ctrl.relative_camera
     session = active_session()
-    profile = resolve_reticle_profile(speed, session)
+    profile = presets[resolve_motion_speed(speed, session)]
     if profile is None:
-        for cdx, cdy in _split_instant_chunks(dx, dy):
-            if not _ctrl.relative_camera(controller, cdx, cdy, humanize=False):
-                return False
-        return True
+        if split_instant:
+            for cdx, cdy in _split_instant_chunks(dx, dy):
+                if not send(controller, cdx, cdy, humanize=False):
+                    return False
+            return True
+        return bool(send(controller, dx, dy, humanize=False))
 
     generation = getattr(session, "generation", None) if session is not None else None
+    sent_x = sent_y = 0
+
+    def _flush_remaining() -> None:
+        rem_dx, rem_dy = dx - sent_x, dy - sent_y
+        if (rem_dx != 0 or rem_dy != 0) and not (session is not None and getattr(session, "stopped", lambda: False)()):
+            send(controller, rem_dx, rem_dy, humanize=False)
+
     for step_dx, step_dy, delay_s in reticle_motion_steps(dx, dy, profile):
         if session is not None:
             if getattr(session, "stopped", lambda: False)():
                 return False
             if getattr(session, "generation", None) != generation:
+                if complete_on_abort:
+                    _flush_remaining()
                 return False
-        if not _ctrl.relative_camera(controller, step_dx, step_dy, humanize=False):
+        if not send(controller, step_dx, step_dy, humanize=False):
             return False
+        sent_x += step_dx
+        sent_y += step_dy
         if session is not None and getattr(session, "generation", None) != generation:
+            if complete_on_abort:
+                _flush_remaining()
             return False
         if delay_s > 0.0:
             task_time.sleep(delay_s)
             if session is not None and getattr(session, "generation", None) != generation:
+                if complete_on_abort:
+                    _flush_remaining()
                 return False
     return True
+
+
+def reticle_camera(
+    controller: _ctrl.ControllerProtocol,
+    dx: int,
+    dy: int,
+    *,
+    speed: str | None = None,
+    dispatch: Callable[..., bool] | None = None,
+) -> bool:
+    """Move the fishing cast reticle smoothly according to `MouseMotionSpeed`."""
+    return _smooth_camera(
+        controller,
+        dx,
+        dy,
+        presets=RETICLE_MOTION_PRESETS,
+        speed=speed,
+        dispatch=dispatch,
+        split_instant=True,
+        complete_on_abort=False,
+    )
+
+
+def steer_camera(
+    controller: _ctrl.ControllerProtocol,
+    dx: int,
+    dy: int,
+    *,
+    speed: str | None = None,
+    dispatch: Callable[..., bool] | None = None,
+) -> bool:
+    """Smooth closed-loop camera steering/pitch turns with short zero-arc sub-steps."""
+    return _smooth_camera(
+        controller,
+        dx,
+        dy,
+        presets=STEER_MOTION_PRESETS,
+        speed=speed,
+        dispatch=dispatch,
+        split_instant=False,
+        complete_on_abort=True,
+    )
 
 
 def jitter_box_point(

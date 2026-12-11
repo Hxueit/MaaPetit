@@ -10,10 +10,12 @@ from maapetit.agent.navigation import controller as ctrl_mod
 from maapetit.agent.navigation import humanize as hum_mod
 from maapetit.agent.navigation.humanize import (
     RETICLE_MOTION_PRESETS,
+    STEER_MOTION_PRESETS,
     jitter_box_point,
     resolve_motion_speed,
     reticle_camera,
     reticle_motion_steps,
+    steer_camera,
 )
 
 
@@ -224,6 +226,86 @@ class TestJitterBoxPoint(unittest.TestCase):
             self.assertEqual(resolve_motion_speed(None, None), "natural")
         with mock.patch.dict(os.environ, {"MAAPETIT_HUMANIZE_MOUSE": "0"}):
             self.assertEqual(resolve_motion_speed(None, _FakeSession(speed="relaxed")), "instant")
+
+
+class TestSteerCamera(unittest.TestCase):
+    def setUp(self) -> None:
+        self._env_patch = mock.patch.dict(os.environ, {}, clear=False)
+        self._env_patch.start()
+        os.environ.pop("MAAPETIT_HUMANIZE_MOUSE", None)
+        self.addCleanup(self._env_patch.stop)
+
+    def test_preset_keys_match_reticle_presets(self) -> None:
+        self.assertEqual(set(STEER_MOTION_PRESETS.keys()), set(RETICLE_MOTION_PRESETS.keys()))
+
+    def test_instant_calls_dispatch_once_with_humanize_false(self) -> None:
+        calls: list[tuple[int, int, object]] = []
+
+        def fake_dispatch(ctrl, dx, dy, *, humanize=None):
+            calls.append((dx, dy, humanize))
+            return True
+
+        with mock.patch.object(hum_mod, "active_session", return_value=None):
+            ok = steer_camera(object(), 165, 0, dispatch=fake_dispatch)
+
+        self.assertTrue(ok)
+        self.assertEqual(calls, [(165, 0, False)])
+
+    def test_natural_substeps_sum_exact_and_pure_axis_has_zero_cross_axis(self) -> None:
+        calls: list[tuple[int, int, object]] = []
+        session = _FakeSession(speed="natural")
+
+        def fake_dispatch(ctrl, dx, dy, *, humanize=None):
+            calls.append((dx, dy, humanize))
+            return True
+
+        with (
+            mock.patch.object(hum_mod, "active_session", return_value=session),
+            mock.patch.object(hum_mod.task_time, "sleep", side_effect=lambda _s: None),
+        ):
+            ok = steer_camera(object(), -180, 0, dispatch=fake_dispatch)
+
+        self.assertTrue(ok)
+        self.assertGreaterEqual(len(calls), 3)
+        self.assertTrue(all(dy == 0 and h is False for _, dy, h in calls))
+        self.assertEqual(sum(dx for dx, _, _ in calls), -180)
+
+    def test_generation_bump_flushes_remaining_delta_to_preserve_accumulated_yaw(self) -> None:
+        calls: list[tuple[int, int]] = []
+        session = _FakeSession(speed="relaxed", bump_generation_on_sleep=1)
+
+        def fake_dispatch(ctrl, dx, dy, *, humanize=None):
+            calls.append((dx, dy))
+            return True
+
+        with (
+            mock.patch.object(hum_mod, "active_session", return_value=session),
+            mock.patch.object(hum_mod.task_time, "sleep", side_effect=lambda _s: session.on_sleep()),
+        ):
+            ok = steer_camera(object(), 240, 0, dispatch=fake_dispatch)
+
+        self.assertFalse(ok)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(sum(dx for dx, _ in calls), 240)
+        self.assertEqual(sum(dy for _, dy in calls), 0)
+
+    def test_stopped_session_does_not_flush_remaining_delta(self) -> None:
+        calls: list[tuple[int, int]] = []
+        session = _FakeSession(speed="relaxed", stop_on_sleep=1)
+
+        def fake_dispatch(ctrl, dx, dy, *, humanize=None):
+            calls.append((dx, dy))
+            return True
+
+        with (
+            mock.patch.object(hum_mod, "active_session", return_value=session),
+            mock.patch.object(hum_mod.task_time, "sleep", side_effect=lambda _s: session.on_sleep()),
+        ):
+            ok = steer_camera(object(), 240, 0, dispatch=fake_dispatch)
+
+        self.assertFalse(ok)
+        self.assertEqual(len(calls), 1)
+        self.assertLess(sum(dx for dx, _ in calls), 240)
 
 
 if __name__ == "__main__":

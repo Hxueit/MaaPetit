@@ -152,6 +152,7 @@ from maapetit.agent.food_vision import FoodVision, dismiss_overeat_confirm
 from maapetit.agent.game_keys import Binding
 from maapetit.agent.navigation import controller as _nav_ctrl
 from maapetit.agent.navigation.controller import ForegroundInput
+from maapetit.agent.navigation.humanize import steer_camera
 from maapetit.agent.navigation.map_return import return_to_coast_via_map
 from maapetit.agent.navigation.smooth_turn import SmoothTurnConfig, SmoothTurnServo
 from maapetit.agent.protocols import (
@@ -1643,10 +1644,9 @@ class CoastalFishingAction(CustomAction):
         def _send_yaw(dx_val: int) -> None:
             nonlocal sent_yaw_dx
             if dx_val != 0:
-                # SmoothTurnServo already paces its own S-curve steps against a 4.8s wall-clock
-                # deadline (`cfg.max_duration_s`); stacking humanized sub-stepping on top would
-                # blow that budget and desync the servo's timing-based convergence logic.
-                _nav_ctrl.relative_camera(runtime.controller, int(dx_val), 0, humanize=False)
+                # Use compact zero-arc steering sub-steps when MouseMotionSpeed is enabled,
+                # keeping SmoothTurnServo well inside its 4.8s deadline while smoothing turns.
+                steer_camera(runtime.controller, int(dx_val), 0, dispatch=_nav_ctrl.relative_camera)
                 sent_yaw_dx += int(dx_val)
                 self._last_smooth_turn_net_yaw_dx = sent_yaw_dx
 
@@ -5376,7 +5376,7 @@ class CoastalFishingAction(CustomAction):
                         },
                     )
                     search_dx = -165 if ocean_side == "left" else 165
-                    _nav_ctrl.relative_camera(runtime.controller, search_dx, 0, humanize=False)
+                    steer_camera(runtime.controller, search_dx, 0, dispatch=_nav_ctrl.relative_camera)
                     runtime.sleep(0.10)
                     continue
                 lost_coast_ticks = 0
@@ -5526,7 +5526,7 @@ class CoastalFishingAction(CustomAction):
                         if turn_b is not None:
                             adapter._down(turn_b)
                             try:
-                                _nav_ctrl.relative_camera(runtime.controller, steer_dx, 0, humanize=False)
+                                steer_camera(runtime.controller, steer_dx, 0, dispatch=_nav_ctrl.relative_camera)
                                 last_err_x = err_x
                                 runtime.sleep(0.10)
                             finally:
@@ -5558,7 +5558,7 @@ class CoastalFishingAction(CustomAction):
                             adapter._down(turn_b)
                             try:
                                 half_dx = int(round(steer_dx * 0.5))
-                                _nav_ctrl.relative_camera(runtime.controller, half_dx, 0, humanize=False)
+                                steer_camera(runtime.controller, half_dx, 0, dispatch=_nav_ctrl.relative_camera)
                                 last_err_x = err_x
                                 runtime.sleep(0.10)
                             finally:
@@ -5601,7 +5601,7 @@ class CoastalFishingAction(CustomAction):
                         adapter._up(fwd_b)
                         walking = False
                     dx = steer_dx
-                    _nav_ctrl.relative_camera(runtime.controller, dx, 0, humanize=False)
+                    steer_camera(runtime.controller, dx, 0, dispatch=_nav_ctrl.relative_camera)
                     last_err_x = err_x
                     prev_motion_frame = None
                     turn_in_place_ticks += 1
@@ -5687,7 +5687,7 @@ class CoastalFishingAction(CustomAction):
                 turn_in_place_yaw_accum = 0
 
                 if steer_dx != 0:
-                    _nav_ctrl.relative_camera(runtime.controller, steer_dx, 0, humanize=False)
+                    steer_camera(runtime.controller, steer_dx, 0, dispatch=_nav_ctrl.relative_camera)
                 last_err_x = err_x
 
                 # 7. Hold forward key to patrol along the shoreline & sync no-stamina auto-sprint.

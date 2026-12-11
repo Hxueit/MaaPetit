@@ -21,6 +21,7 @@ from maapetit.agent.fishing_vision import (
 )
 from maapetit.agent.img_types import Frame
 from maapetit.agent.navigation import controller as _nav_ctrl
+from maapetit.agent.navigation.humanize import steer_camera
 from maapetit.agent.network_recovery import (
     NetworkFatal,
     NetworkOk,
@@ -91,9 +92,8 @@ def pitch_to_top_down(
     for _ in range(resolved_steps):
         if runtime.stopped:
             return
-        # Already a paced multi-step push (own `steps`/`dy_step`/sleep cadence); skip the
-        # humanize sub-stepping so recalibration doesn't balloon from a few 0.03s ticks.
-        _nav_ctrl.relative_camera(runtime.controller, 0, resolved_dy, humanize=False)
+        # Compact zero-arc sub-steps when MouseMotionSpeed is enabled (single-shot under Instant).
+        steer_camera(runtime.controller, 0, resolved_dy, dispatch=_nav_ctrl.relative_camera)
         runtime.sleep(0.03)
     runtime.sleep(resolved_settle_s)
 

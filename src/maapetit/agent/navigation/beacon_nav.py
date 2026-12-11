@@ -22,6 +22,7 @@ from maapetit.agent.game_keys import Binding
 from maapetit.agent.game_view import scale_bottom_anchored_roi
 from maapetit.agent.jump_vision import has_jump_prompt as _has_jump_prompt
 from maapetit.agent.navigation.controller import ForegroundInput, relative_camera
+from maapetit.agent.navigation.humanize import steer_camera
 from maapetit.agent.protocols import RuntimeProtocol
 from maapetit.agent.task_control import task_time
 
@@ -698,10 +699,8 @@ class BeaconNavigator:
     ) -> bool:
         """Steer and sprint toward the active cyan tracking beacon until `[F] <target_name>` appears.
 
-        The per-frame `relative_camera()` corrections below pass `humanize=False`: this is
-        the proportional closed loop described in the module docstring, which already runs
-        at frame rate and would overshoot/slow down if humanized sub-stepping were stacked
-        on top of its own corrections.
+        Per-frame camera steering routes through `steer_camera()` (single-shot under `Instant`,
+        compact zero-arc sub-steps when `MouseMotionSpeed` is enabled).
         """
         if self._beacon_tpl is None:
             self.runtime.log("缺少寻路信标模板（nav/beacon_bullseye.png），无法执行自动寻路。")
@@ -777,7 +776,7 @@ class BeaconNavigator:
                         sweep_dy = -90 * pitch_sign
                     elif lost_sweeps in (4, 5):
                         sweep_dy = 90 * pitch_sign
-                    relative_camera(self.runtime.controller, 280, sweep_dy, humanize=False)
+                    steer_camera(self.runtime.controller, 280, sweep_dy, dispatch=relative_camera)
                     wall_time.sleep(0.14)
                     prev_motion_frame = None
                     pending_pitch = None
@@ -817,7 +816,7 @@ class BeaconNavigator:
                         if abs(dx) < 90:
                             dx = 120 if err_x >= 0 else -120
                         dy = _compute_pitch_dy(frame, by, err_x, pitch_sign)
-                    relative_camera(self.runtime.controller, dx, dy, humanize=False)
+                    steer_camera(self.runtime.controller, dx, dy, dispatch=relative_camera)
                     last_err_x = err_x
                     prev_motion_frame = None
                     free_motion_since = None
@@ -834,7 +833,7 @@ class BeaconNavigator:
                         dx = cand_dx
                 dy = _compute_pitch_dy(frame, by, err_x, pitch_sign)
                 if dx != 0 or dy != 0:
-                    relative_camera(self.runtime.controller, dx, dy, humanize=False)
+                    steer_camera(self.runtime.controller, dx, dy, dispatch=relative_camera)
                     if abs(dy) >= 24 and abs(dx) <= 90 and 115 <= by <= 510:
                         pending_pitch = (dy, by)
                 last_err_x = err_x
