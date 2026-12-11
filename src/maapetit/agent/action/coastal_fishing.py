@@ -153,6 +153,11 @@ from maapetit.agent.game_keys import Binding
 from maapetit.agent.navigation import controller as _nav_ctrl
 from maapetit.agent.navigation.controller import ForegroundInput
 from maapetit.agent.navigation.humanize import steer_camera
+from maapetit.agent.navigation.idle_rest import (
+    compute_lift_chunks,
+    resolve_idle_coast_rest_policy,
+    run_interruptible_rest,
+)
 from maapetit.agent.navigation.map_return import return_to_coast_via_map
 from maapetit.agent.navigation.smooth_turn import SmoothTurnConfig, SmoothTurnServo
 from maapetit.agent.protocols import (
@@ -3339,6 +3344,7 @@ class CoastalFishingAction(CustomAction):
 
         stop_ctrl = FishingStopController(stop_policy)
         stop_ctrl.start()
+        rest_policy = resolve_idle_coast_rest_policy()
 
         if pier_shuttle_test:
             bypass_label = "2D 绿线贴边绕行" if unified_pier_contour else "经典 3-DOF 内陆绕行"
@@ -3369,8 +3375,9 @@ class CoastalFishingAction(CustomAction):
             fp_note = " + 自动领足迹" if (footprints_vision is not None and footprints_vision.ready) else ""
             sprint_note = " + 全程 Shift 加速" if always_sprint else ""
             pier_note = " + 经典 3-DOF 绕码头" if pier_bypass_mode == "3dof" else ""
+            rest_note = f" + 空海休眠 {rest_policy.label_zh()}" if rest_policy.enabled else ""
             runtime.log(
-                f"开始海岸巡逻自动钓鱼（{target_note}，最俯视循海岸线 + 抛竿策略：{cast_strategy.label_zh}{quality_note}{sprint_note}{pier_note}{eat_note}{fp_note}；"
+                f"开始海岸巡逻自动钓鱼（{target_note}，最俯视循海岸线 + 抛竿策略：{cast_strategy.label_zh}{quality_note}{sprint_note}{pier_note}{eat_note}{fp_note}{rest_note}；"
                 "如未开启 GPU 加速推理，建议开启，CPU 推理会拖慢鱼影识别与转向）……"
             )
 
@@ -3461,6 +3468,8 @@ class CoastalFishingAction(CustomAction):
         last_pitch_keep_at = task_time.monotonic()
         last_fish_seen_at = last_pitch_keep_at
         last_no_fish_hint_at = last_pitch_keep_at
+        last_fish_walk = 0.0
+        last_fish_turnarounds = 0
         last_err_x = 0.0
         last_preview_lead = 0.0
         last_preview_seaward = False
@@ -4337,6 +4346,8 @@ class CoastalFishingAction(CustomAction):
                                 best_fish = verified_fish
                                 last_fish_seen_at = task_time.monotonic()
                                 last_no_fish_hint_at = last_fish_seen_at
+                                last_fish_walk = walk_clock.elapsed
+                                last_fish_turnarounds = turnarounds
                                 rejected_verify_count = 0
                                 pre_aim_frame = runtime.capture()
                                 if best_fish.is_gold:
@@ -4686,7 +4697,11 @@ class CoastalFishingAction(CustomAction):
                                         prev_motion_frame = None
                                         last_loop_at = task_time.monotonic()
                                         last_pitch_keep_at = last_loop_at
-                                stall_grace_until = task_time.monotonic() + 2.5
+                                last_fish_seen_at = task_time.monotonic()
+                                last_no_fish_hint_at = last_fish_seen_at
+                                last_fish_walk = walk_clock.elapsed
+                                last_fish_turnarounds = turnarounds
+                                stall_grace_until = last_fish_seen_at + 2.5
                                 continue
                     else:
                         grace_limit = _FISH_CONFIRM_MISS_GRACE if always_sprint else 1
@@ -4757,6 +4772,85 @@ class CoastalFishingAction(CustomAction):
                         },
                         priority=True,
                     )
+
+                rest_reason = rest_policy.should_trigger(
+                    walk_clock.elapsed - last_fish_walk,
+                    turnarounds - last_fish_turnarounds,
+                    patrol_only=patrol_only,
+                )
+                if rest_reason is not None and _check_stop_reached() is None and not _timed_stop_pending():
+                    rem_dur = (
+                        max(0.0, stop_policy.max_duration_seconds - stop_ctrl.elapsed_seconds())
+                        if stop_policy.max_duration_seconds > 0.0
+                        else None
+                    )
+                    planned_rest_s = rest_policy.plan_rest_seconds(remaining_duration_s=rem_dur)
+                    if planned_rest_s > 0.0:
+                        _brake_live_sprint()
+                        _stop_walking()
+                        adapter.release()
+                        if stats_tracker is not None:
+                            stats_tracker.flush(force=True)
+                        px_per_deg = float(_tracker_px_per_deg_kwargs(adaptive_tracker).get("px_per_deg", 8.0))
+                        for lift_dy in compute_lift_chunks(px_per_deg):
+                            if runtime.stopped:
+                                break
+                            steer_camera(runtime.controller, 0, -lift_dy, dispatch=_nav_ctrl.relative_camera)
+                            runtime.sleep(0.04)
+                        mins_i, secs_i = divmod(int(round(planned_rest_s)), 60)
+                        runtime.log(
+                            f"{rest_reason}，已抬起视角休眠 {mins_i} 分 {secs_i:02d} 秒等待刷鱼（期间可切出窗口，随时按 F11 停止）。"
+                        )
+
+                        def _on_rest_tick(elapsed_s: float, total_s: float) -> None:
+                            rem = max(0, int(round(total_s - elapsed_s)))
+                            rm, rs = divmod(rem, 60)
+                            debug_hud.update_fishing(
+                                mode="coastal",
+                                phase="resting",
+                                phase_label="空海休眠等待刷鱼",
+                                detail=f"剩余 {rm} 分 {rs:02d} 秒后恢复巡逻",
+                                timer_label="休眠倒计时",
+                                elapsed_s=elapsed_s,
+                                timeout_s=total_s,
+                                force=True,
+                            )
+
+                        completed, rested_s = run_interruptible_rest(
+                            planned_rest_s,
+                            is_stopped=lambda: bool(runtime.stopped),
+                            is_window_alive=adapter.window_alive,
+                            on_tick=_on_rest_tick,
+                        )
+                        if runtime.stopped:
+                            break
+                        adapter.check()
+                        if not completed:
+                            break
+                        runtime.log("空海休眠结束，切回游戏、恢复俯视视角并继续海岸巡逻。")
+                        if not patrol_only and not ensure_fishing_rod_equipped(runtime, adapter, fishing_vision):
+                            break
+                        pitch_to_top_down(runtime, adapter, _COASTAL_MODE_CONFIG, steps=6, dy_step=200)
+                        stop_ctrl.defer_no_catch(rested_s)
+                        now_wake = task_time.monotonic()
+                        last_loop_at = now_wake
+                        last_pitch_keep_at = now_wake
+                        last_fish_seen_at = now_wake
+                        last_no_fish_hint_at = now_wake
+                        last_fish_walk = walk_clock.elapsed
+                        last_fish_turnarounds = turnarounds
+                        last_network_check_at = 0.0
+                        last_incoming_call_check_at = 0.0
+                        last_bag_check_at = 0.0
+                        next_social_popup_check_at = -1e9
+                        stall_ticks = 0
+                        lost_coast_ticks = 0
+                        quick_stall_streak = 0
+                        place_history.clear()
+                        place_warned = False
+                        prev_motion_frame = None
+                        stall_grace_until = now_wake + 2.0
+                        continue
 
                 @timed_fn("turn")
                 def _do_turnaround(*, _streak_updated: bool = False) -> bool:

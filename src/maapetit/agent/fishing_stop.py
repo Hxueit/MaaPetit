@@ -150,6 +150,11 @@ class FishingStopController:
         if self.policy.no_catch_stop_minutes > 0:
             self._no_catch_since = float(self._now_fn())
 
+    def defer_no_catch(self, seconds: float) -> None:
+        """Push the no-catch deadline forward by an intentional idle rest duration."""
+        if self._no_catch_since is not None and seconds > 0.0:
+            self._no_catch_since += float(seconds)
+
     def no_catch_reason_label(self) -> str:
         return f"连续 {self.policy.no_catch_stop_minutes} 分钟未有鱼获"
 
