@@ -13,6 +13,7 @@ from maa.custom_action import CustomAction
 from maapetit.agent.client_config import parse_custom_param
 from maapetit.agent.cooking_vision import CookingVision
 from maapetit.agent.daily.runtime import RESOURCE, Runtime
+from maapetit.agent.navigation.humanize import jitter_point
 from maapetit.agent.img_types import F32Array, Frame
 from maapetit.agent.network_recovery import (
     NetworkFatal,
@@ -1012,7 +1013,7 @@ def run_shop_bulk_buy(
             return ShopBulkBuyResult(False, loops, 0, completed_counts, stop_reason="manual_stop")
         if vision.is_reward_overlay(frame, cooking_vision=cooking_vision, runtime=runtime):
             runtime.log("检测到残留「获得物品」结算画面，先点击关闭。", detail=True)
-            runtime.click(SAFE_DISMISS_XY[0], SAFE_DISMISS_XY[1], post_delay=0.50)
+            runtime.click(*jitter_point(*SAFE_DISMISS_XY, radius=(28, 10)), post_delay=0.50)
             frame = runtime.capture()
             continue
         if _cancel_if_safe(runtime, vision, frame):
@@ -1245,7 +1246,7 @@ def run_shop_bulk_buy(
                     if dismiss_clicks >= 5:
                         break
                     dismiss_clicks += 1
-                    runtime.click(SAFE_DISMISS_XY[0], SAFE_DISMISS_XY[1], post_delay=0.32)
+                    runtime.click(*jitter_point(*SAFE_DISMISS_XY, radius=(28, 10)), post_delay=0.32)
                     continue
                 dismissed_clean = True
                 break

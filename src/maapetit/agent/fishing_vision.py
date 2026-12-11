@@ -21,6 +21,7 @@ import numpy as np
 from maapetit.agent.img_types import Frame
 from maapetit.agent.time_budget import timed_fn
 from maapetit.agent.daily.runtime import FULL_ROI, OCRHit, RESOURCE, capture_original_frame
+from maapetit.agent.navigation.humanize import jitter_point
 from maapetit.agent import debug_hud
 from maapetit.agent.diagnostics import save_image
 from maapetit.agent.fish_rarity import (
@@ -3166,7 +3167,7 @@ def _dismiss_friendship_completion(runtime: RuntimeProtocol, frame: Frame, *, ma
     for attempt in range(max(1, max_attempts)):
         if runtime.stopped:
             break
-        runtime.click(*BLOCKING_DISMISS_POINT, hold_alt=attempt > 0, post_delay=0.75)
+        runtime.click(*jitter_point(*BLOCKING_DISMISS_POINT, radius=(24, 8)), hold_alt=attempt > 0, post_delay=0.75)
         latest = runtime.capture()
         if not _matches_friendship_completion(runtime, latest):
             runtime.log("已关闭「成为好友」遮罩，继续自动钓鱼。", detail=True)
@@ -3394,7 +3395,7 @@ def dismiss_fishing_blocking_popup(
             same_overlay_attempts = 0
 
         if same_overlay_attempts == 0:
-            runtime.click(*BLOCKING_DISMISS_POINT, post_delay=0.75, hold_alt=False)
+            runtime.click(*jitter_point(*BLOCKING_DISMISS_POINT, radius=(24, 8)), post_delay=0.75, hold_alt=False)
         elif same_overlay_attempts == 1:
             # First click didn't dismiss (e.g. locked cursor or non-clickable margin): unlock with Alt and click prompt/lower-center.
             target_xy = prompt_click_xy if prompt_click_xy is not None else BLOCKING_DISMISS_ALT_POINTS[0]
@@ -3527,6 +3528,8 @@ def recover_unknown_fishing_overlay(
                 elif claim_attempts < _DAILY_CARD_MAX_CLICKS:
                     xy = _daily_card_target(hits, labels, retry=skipped_stacked_guide or claim_attempts > 0)
                     claiming_card = xy is not None
+                    if xy == BLOCKING_DISMISS_POINT:
+                        xy = jitter_point(*xy, radius=(24, 8))
             elif not _unknown_overlay_unsafe(labels):
                 actions = _UNKNOWN_OVERLAY_ACTIONS
                 if claim_attempts and kind == "reward_overlay" and {"获得物品", "恭喜获得"}.intersection(labels):

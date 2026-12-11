@@ -118,7 +118,9 @@ class GameUI:
                             "点击屏幕继续",
                             "点击继续",
                         ):
-                            self.runtime.click(*SAFE_EMPTY_POINT, post_delay=0.55)
+                            from maapetit.agent.navigation.humanize import jitter_point
+
+                            self.runtime.click(*jitter_point(*SAFE_EMPTY_POINT, radius=(28, 10)), post_delay=0.55)
                         else:
                             self.runtime.click_box(hit.box, post_delay=0.55)
                         dismissed += 1

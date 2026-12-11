@@ -43,6 +43,7 @@ from maapetit.agent.daily.runtime import Runtime, capture_original_frame
 from maapetit.agent.diagnostics import save_image
 from maapetit.agent.img_types import Frame
 from maapetit.agent.registration import agent_action
+from maapetit.agent.navigation.humanize import jitter_point
 from maapetit.agent.task_control import task_time
 from maapetit.paths import app_root
 
@@ -115,13 +116,13 @@ def _dismiss_hq_warning(
     cancel_point: tuple[int, int],
 ) -> None:
     """Click `取消` on the high-quality ingredient warning modal and verify dismissal."""
-    runtime.click(cancel_point[0], cancel_point[1], post_delay=0.35)
+    runtime.click(*jitter_point(*cancel_point, radius=4), post_delay=0.35)
     if runtime.stopped:
         return
     check_frame = runtime.capture()
     still_open = vision.detect_high_quality_warning(check_frame, allow_structural_fallback=True)
     if still_open is not None and not runtime.stopped:
-        runtime.click(still_open.cancel_point[0], still_open.cancel_point[1], post_delay=0.35)
+        runtime.click(*jitter_point(*still_open.cancel_point, radius=4), post_delay=0.35)
 
 
 def _maximize_batch_quantity(
@@ -287,7 +288,7 @@ def run_auto_cook_loop(
                     runtime.press_key(VK_ESCAPE, post_delay=0.08)
                 else:
                     post_delay = 0.02 if decision.kind == "stage2" else 0.08
-                    runtime.click(SAFE_CONTINUE_CLICK[0], SAFE_CONTINUE_CLICK[1], post_delay=post_delay)
+                    runtime.click(*jitter_point(*SAFE_CONTINUE_CLICK, radius=(28, 10)), post_delay=post_delay)
                 esc_presses += 1
                 now_done = task_time.monotonic()
                 preflight_ctrl.on_acted(decision, now_done)
@@ -446,7 +447,7 @@ def run_auto_cook_loop(
             break
 
         # ---- Click `开始烹饪` ----
-        click_pt = btn2.click_point
+        click_pt = jitter_point(*btn2.click_point, radius=4)
         runtime.click(click_pt[0], click_pt[1], post_delay=0.18)
 
         # ---- Layer 2: Post-click HQ warning modal handling & round progression ----
@@ -500,7 +501,7 @@ def run_auto_cook_loop(
                         "检测到高品质食材确认弹窗，当前品质范围允许使用，已自动点击「开始烹饪」确认。",
                         detail=(hq_confirms > 1),
                     )
-                    runtime.click(hq.confirm_point[0], hq.confirm_point[1], post_delay=0.25)
+                    runtime.click(*jitter_point(*hq.confirm_point, radius=4), post_delay=0.25)
                     now_done = task_time.monotonic()
                     click_started = now_done
                     round_deadline = max(
@@ -554,8 +555,7 @@ def run_auto_cook_loop(
                         else:
                             post_delay = 0.02 if decision.kind == "stage2" else 0.08
                             runtime.click(
-                                SAFE_CONTINUE_CLICK[0],
-                                SAFE_CONTINUE_CLICK[1],
+                                *jitter_point(*SAFE_CONTINUE_CLICK, radius=(28, 10)),
                                 post_delay=post_delay,
                             )
                         esc_presses += 1
@@ -619,7 +619,7 @@ def run_auto_cook_loop(
                                 break
                             click_retries += 1
                             click_started = now
-                            runtime.click(btn.click_point[0], btn.click_point[1], post_delay=0.18)
+                            runtime.click(*jitter_point(*btn.click_point, radius=4), post_delay=0.18)
                             continue
                         stop_reason = "cook_start_no_response"
                         runtime.log(

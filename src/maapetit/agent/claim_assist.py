@@ -19,6 +19,7 @@ import cv2
 import numpy as np
 
 from maapetit.agent.daily.runtime import RESOURCE
+from maapetit.agent.navigation.humanize import jitter_point
 from maapetit.agent.img_types import Frame
 
 # Calibrated 1280x720 ROIs for 足迹手册 (Loomi Footprints).
@@ -867,12 +868,12 @@ def _dismiss_reward_popup(
         if frame is None:
             return dismissed
         if has_reward_popup(driver.runtime, frame, include_title=False):
-            driver.click(640, 675, 0.55)
+            driver.click(*jitter_point(640, 675, radius=(28, 10)), 0.55)
             dismissed = True
             continue
         if driver.find_text(screen_anchor, roi=anchor_roi, frame=frame) is not None:
             return dismissed
-        driver.click(640, 675, 0.55)
+        driver.click(*jitter_point(640, 675, radius=(28, 10)), 0.55)
         dismissed = True
     return dismissed
 
@@ -905,7 +906,7 @@ def _dismiss_encyclopedia_reward(driver: _ClaimDriver) -> bool:
         if frame is None:
             return dismissed
         if has_reward_popup(driver.runtime, frame):
-            driver.click(640, 675, 0.65)
+            driver.click(*jitter_point(640, 675, radius=(28, 10)), 0.65)
             dismissed = True
             continue
         break
@@ -2066,7 +2067,7 @@ def _close_footprints_to_main_hud(runtime: _HudClaimRuntime) -> bool:
             return False
         if has_reward_popup(runtime, frame):
             header_streak = 0
-            runtime.click(640, 675, post_delay=0.55)
+            runtime.click(*jitter_point(640, 675, radius=(28, 10)), post_delay=0.55)
             continue
         header = runtime.find_text(FOOTPRINTS_HEADER_KEYWORDS, roi=FOOTPRINTS_HEADER_ROI, frame=frame)
         if header is None:

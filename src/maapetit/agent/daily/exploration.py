@@ -28,6 +28,7 @@ import numpy as np
 from maapetit.agent.img_types import F32Array, Frame, I16Array, MaskBool
 from maapetit.agent.client_config import node_action_params
 from maapetit.agent.daily.runtime import OCRHit, RESOURCE, Runtime
+from maapetit.agent.navigation.humanize import jitter_box_point, jitter_point
 from maapetit.agent.game_keys import Binding
 from maapetit.agent.game_view import DisplayProfile, GameFrameSizeError, require_game_frame, scale_bottom_anchored_roi
 from maapetit.agent.mouse_guard import has_unmodified_key_down, is_any_key_down
@@ -1338,7 +1339,7 @@ class Exploration(Runtime):
             if foreground:
                 return adapter.click_mouse(binding.code, seconds=0.04)
             if binding.code == 0:
-                return self._click_point(adapter, (640, 620), foreground=False, seconds=0.06)
+                return self._click_point(adapter, jitter_point(640, 620, radius=(20, 8)), foreground=False, seconds=0.06)
             return False
         # Foreground uses native Maa key input (zero cursor movement).
         if foreground:
@@ -1346,12 +1347,11 @@ class Exploration(Runtime):
         # Background dialogue: prefer invisible window-scoped key first; fall back to
         # borrowed-cursor click on the dialogue bubble only if the key stops advancing.
         if prefer_bg_click:
-            return self._click_point(adapter, (640, 620), foreground=False, seconds=0.06)
+            return self._click_point(adapter, jitter_point(640, 620, radius=(20, 8)), foreground=False, seconds=0.06)
         return adapter.click_window_key(binding.code, self._assist_pause, seconds=0.06)
 
     def _click_choice(self, adapter: ForegroundInput, box: tuple[int, int, int, int], foreground: bool) -> bool:
-        x, y, w, h = box
-        return self._click_point(adapter, (x + w // 2, y + h // 2), foreground)
+        return self._click_point(adapter, jitter_box_point(box), foreground)
 
     def _click_point(
         self, adapter: ForegroundInput, point: tuple[int, int], foreground: bool, *, seconds: float = 0.05,
@@ -2766,7 +2766,7 @@ class Exploration(Runtime):
                             else:
                                 cook_acted = self._click_point_restore_cursor(
                                     adapter,
-                                    cook_continue_pt,
+                                    jitter_point(*cook_continue_pt, radius=(28, 10)),
                                     is_fg,
                                     seconds=0.04,
                                 )
@@ -2810,7 +2810,7 @@ class Exploration(Runtime):
                                 # as a pointer-exit drag-out.
                                 craft_acted = self._click_point(
                                     adapter,
-                                    decision.click_point,
+                                    jitter_point(*decision.click_point, radius=4),
                                     is_fg,
                                     seconds=0.06,
                                 )

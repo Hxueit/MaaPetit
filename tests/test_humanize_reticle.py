@@ -12,6 +12,7 @@ from maapetit.agent.navigation.humanize import (
     RETICLE_MOTION_PRESETS,
     STEER_MOTION_PRESETS,
     jitter_box_point,
+    jitter_point,
     resolve_motion_speed,
     reticle_camera,
     reticle_motion_steps,
@@ -306,6 +307,46 @@ class TestSteerCamera(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(len(calls), 1)
         self.assertLess(sum(dx for dx, _ in calls), 240)
+
+
+class TestJitterPoint(unittest.TestCase):
+    def setUp(self) -> None:
+        self._env_patch = mock.patch.dict(os.environ, {}, clear=False)
+        self._env_patch.start()
+        os.environ.pop("MAAPETIT_HUMANIZE_MOUSE", None)
+        self.addCleanup(self._env_patch.stop)
+
+    def test_instant_or_disabled_or_zero_radius_returns_exact_point(self) -> None:
+        with mock.patch.object(hum_mod, "active_session", return_value=None):
+            self.assertEqual(jitter_point(590, 660, radius=(28, 10)), (590, 660))
+        session = _FakeSession(speed="natural")
+        with mock.patch.object(hum_mod, "active_session", return_value=session):
+            self.assertEqual(jitter_point(590, 660, radius=(28, 10), jitter=False), (590, 660))
+            self.assertEqual(jitter_point(590, 660, radius=0), (590, 660))
+            self.assertEqual(jitter_point(590, 660, radius=(0, 0)), (590, 660))
+
+    def test_natural_point_stays_within_bounds_and_clamps_screen_edges(self) -> None:
+        session = _FakeSession(speed="natural")
+        rng = random.Random(99)
+        pts = set()
+        with mock.patch.object(hum_mod, "active_session", return_value=session):
+            for _ in range(150):
+                px, py = jitter_point(590, 660, radius=(28, 10), rng=rng)
+                self.assertGreaterEqual(px, 562)
+                self.assertLessEqual(px, 618)
+                self.assertGreaterEqual(py, 650)
+                self.assertLessEqual(py, 670)
+                pts.add((px, py))
+            self.assertGreater(len(pts), 20)
+            # Single-axis zero keeps that axis fixed.
+            for _ in range(30):
+                px, py = jitter_point(590, 660, radius=(20, 0), rng=rng)
+                self.assertEqual(py, 660)
+            # Edge clamping stays inside [2, 1277] x [2, 717].
+            for _ in range(30):
+                px, py = jitter_point(3, 716, radius=(20, 20), rng=rng)
+                self.assertGreaterEqual(px, 2)
+                self.assertLessEqual(py, 717)
 
 
 if __name__ == "__main__":

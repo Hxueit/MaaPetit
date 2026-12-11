@@ -361,6 +361,36 @@ def steer_camera(
     )
 
 
+def jitter_point(
+    x: int,
+    y: int,
+    *,
+    radius: int | tuple[int, int] = 4,
+    jitter: bool = True,
+    speed: str | None = None,
+    rng: random.Random | None = None,
+) -> tuple[int, int]:
+    """Return a bounded Gaussian-jittered click point in 1280x720 logical coordinates.
+
+    Returns exact `(int(x), int(y))` when `jitter=False`, `MouseMotionSpeed` is `instant`,
+    or both radii are `<= 0`. Clamps each axis independently to `+-r` and within `[2, 1277] x [2, 717]`.
+    """
+    rx, ry = (radius, radius) if isinstance(radius, int) else radius
+    if not jitter or (rx <= 0 and ry <= 0):
+        return int(x), int(y)
+    session = active_session()
+    if resolve_motion_speed(speed, session) == "instant":
+        return int(x), int(y)
+
+    rand = rng if rng is not None else random
+    ox = round(max(-rx, min(rx, rand.gauss(0.0, rx * 0.45)))) if rx > 0 else 0
+    oy = round(max(-ry, min(ry, rand.gauss(0.0, ry * 0.45)))) if ry > 0 else 0
+    return (
+        max(2, min(1277, int(x) + ox)),
+        max(2, min(717, int(y) + oy)),
+    )
+
+
 def jitter_box_point(
     box: tuple[int, int, int, int],
     *,
