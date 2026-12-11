@@ -673,9 +673,11 @@ class _ClaimDriver:
     def click(self, x: int, y: int, delay: float) -> bool:
         return bool(self._click(x, y, delay))
 
-    def click_box(self, box: tuple[int, int, int, int], delay: float) -> bool:
-        x, y, w, h = box
-        return self.click(x + w // 2, y + h // 2, delay)
+    def click_box(self, box: tuple[int, int, int, int], delay: float, *, jitter: bool = True) -> bool:
+        from maapetit.agent.navigation.humanize import jitter_box_point
+
+        px, py = jitter_box_point(box, jitter=jitter)
+        return self.click(px, py, delay)
 
     def press_key(self, key: int, delay: float) -> bool:
         if self._press_key is None:

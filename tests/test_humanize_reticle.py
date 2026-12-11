@@ -1,0 +1,230 @@
+"""Tests for `maapetit.agent.navigation.humanize` (reticle smoothing and click-box jitter)."""
+from __future__ import annotations
+
+import os
+import random
+import unittest
+from unittest import mock
+
+from maapetit.agent.navigation import controller as ctrl_mod
+from maapetit.agent.navigation import humanize as hum_mod
+from maapetit.agent.navigation.humanize import (
+    RETICLE_MOTION_PRESETS,
+    jitter_box_point,
+    resolve_motion_speed,
+    reticle_camera,
+    reticle_motion_steps,
+)
+
+
+class _FakeSession:
+    def __init__(
+        self,
+        *,
+        speed: str = "natural",
+        bump_generation_on_sleep: int | None = None,
+        stop_on_sleep: int | None = None,
+    ) -> None:
+        self.mouse_motion_speed = speed
+        self.generation = 0
+        self._stopped = False
+        self._bump_on_sleep = bump_generation_on_sleep
+        self._stop_on_sleep = stop_on_sleep
+        self._sleep_count = 0
+
+    def stopped(self) -> bool:
+        return self._stopped
+
+    def on_sleep(self) -> None:
+        self._sleep_count += 1
+        if self._bump_on_sleep is not None and self._sleep_count >= self._bump_on_sleep:
+            self.generation += 1
+        if self._stop_on_sleep is not None and self._sleep_count >= self._stop_on_sleep:
+            self._stopped = True
+
+
+class TestReticleMotionSteps(unittest.TestCase):
+    def test_steps_sum_exact_and_respect_bounds(self) -> None:
+        rng = random.Random(42)
+        for speed in ("brisk", "natural", "relaxed"):
+            profile = RETICLE_MOTION_PRESETS[speed]
+            assert profile is not None
+            for dx, dy in [
+                (260, -140),
+                (-460, 250),
+                (520, -340),
+                (30, 25),
+                (-18, -18),
+                (0, 240),
+                (-300, 0),
+            ]:
+                with self.subTest(speed=speed, dx=dx, dy=dy):
+                    steps = list(reticle_motion_steps(dx, dy, profile, rng=rng))
+                    self.assertGreaterEqual(len(steps), 2)
+                    self.assertEqual(sum(s[0] for s in steps), dx)
+                    self.assertEqual(sum(s[1] for s in steps), dy)
+                    self.assertEqual(steps[-1][2], 0.0)
+                    for step_dx, step_dy, delay_s in steps:
+                        self.assertLessEqual(abs(step_dx), ctrl_mod.MAX_CAMERA_PIXELS)
+                        self.assertLessEqual(abs(step_dy), 300)
+                        self.assertGreaterEqual(delay_s, 0.0)
+
+    def test_pure_axis_moves_never_introduce_perpendicular_arc(self) -> None:
+        rng = random.Random(7)
+        profile = RETICLE_MOTION_PRESETS["natural"]
+        assert profile is not None
+        for dx, dy in [(280, 0), (-320, 0), (0, 240), (0, -260)]:
+            steps = list(reticle_motion_steps(dx, dy, profile, rng=rng))
+            self.assertGreater(len(steps), 1)
+            if dx == 0:
+                self.assertTrue(all(s[0] == 0 for s in steps))
+            if dy == 0:
+                self.assertTrue(all(s[1] == 0 for s in steps))
+            self.assertEqual((sum(s[0] for s in steps), sum(s[1] for s in steps)), (dx, dy))
+
+    def test_short_move_below_min_dist_is_single_step(self) -> None:
+        profile = RETICLE_MOTION_PRESETS["natural"]
+        assert profile is not None
+        self.assertEqual(list(reticle_motion_steps(5, -4, profile)), [(5, -4, 0.0)])
+
+
+class TestReticleCamera(unittest.TestCase):
+    def setUp(self) -> None:
+        self._env_patch = mock.patch.dict(os.environ, {}, clear=False)
+        self._env_patch.start()
+        os.environ.pop("MAAPETIT_HUMANIZE_MOUSE", None)
+        self.addCleanup(self._env_patch.stop)
+
+    def test_instant_sends_single_call_via_controller_relative_camera(self) -> None:
+        calls: list[tuple[int, int, object]] = []
+
+        def fake_rel(ctrl, dx, dy, *, humanize=None):
+            calls.append((dx, dy, humanize))
+            return True
+
+        with (
+            mock.patch.object(ctrl_mod, "relative_camera", side_effect=fake_rel),
+            mock.patch.object(hum_mod, "active_session", return_value=None),
+        ):
+            ok = reticle_camera(object(), 220, -110)
+
+        self.assertTrue(ok)
+        self.assertEqual(calls, [(220, -110, False)])
+
+    def test_instant_splits_oversized_dy_legally(self) -> None:
+        calls: list[tuple[int, int]] = []
+
+        def fake_rel(ctrl, dx, dy, *, humanize=None):
+            calls.append((dx, dy))
+            return True
+
+        with (
+            mock.patch.object(ctrl_mod, "relative_camera", side_effect=fake_rel),
+            mock.patch.object(hum_mod, "active_session", return_value=None),
+        ):
+            ok = reticle_camera(object(), 400, -340, speed="instant")
+
+        self.assertTrue(ok)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual((sum(c[0] for c in calls), sum(c[1] for c in calls)), (400, -340))
+        self.assertTrue(all(abs(c[1]) <= 260 for c in calls))
+
+    def test_natural_session_substeps_via_patched_controller_relative_camera(self) -> None:
+        calls: list[tuple[int, int, object]] = []
+        sleeps: list[float] = []
+        session = _FakeSession(speed="natural")
+
+        def fake_rel(ctrl, dx, dy, *, humanize=None):
+            calls.append((dx, dy, humanize))
+            return True
+
+        with (
+            mock.patch.object(ctrl_mod, "relative_camera", side_effect=fake_rel),
+            mock.patch.object(hum_mod, "active_session", return_value=session),
+            mock.patch.object(hum_mod.task_time, "sleep", side_effect=lambda s: sleeps.append(s)),
+        ):
+            ok = reticle_camera(object(), 300, -150)
+
+        self.assertTrue(ok)
+        self.assertGreater(len(calls), 2)
+        self.assertTrue(all(h is False for _, _, h in calls))
+        self.assertEqual((sum(c[0] for c in calls), sum(c[1] for c in calls)), (300, -150))
+        self.assertEqual(len(sleeps), len(calls) - 1)
+
+    def test_generation_bump_mid_gesture_aborts_and_returns_false(self) -> None:
+        calls: list[tuple[int, int]] = []
+        session = _FakeSession(speed="relaxed", bump_generation_on_sleep=2)
+
+        def fake_rel(ctrl, dx, dy, *, humanize=None):
+            calls.append((dx, dy))
+            return True
+
+        with (
+            mock.patch.object(ctrl_mod, "relative_camera", side_effect=fake_rel),
+            mock.patch.object(hum_mod, "active_session", return_value=session),
+            mock.patch.object(hum_mod.task_time, "sleep", side_effect=lambda _s: session.on_sleep()),
+        ):
+            ok = reticle_camera(object(), 360, -180)
+
+        self.assertFalse(ok)
+        self.assertEqual(len(calls), 2)
+
+    def test_substep_failure_aborts_and_returns_false(self) -> None:
+        calls: list[tuple[int, int]] = []
+        session = _FakeSession(speed="natural")
+
+        def fake_rel(ctrl, dx, dy, *, humanize=None):
+            calls.append((dx, dy))
+            return len(calls) < 2
+
+        with (
+            mock.patch.object(ctrl_mod, "relative_camera", side_effect=fake_rel),
+            mock.patch.object(hum_mod, "active_session", return_value=session),
+            mock.patch.object(hum_mod.task_time, "sleep", side_effect=lambda _s: None),
+        ):
+            ok = reticle_camera(object(), 280, -120)
+
+        self.assertFalse(ok)
+        self.assertEqual(len(calls), 2)
+
+
+class TestJitterBoxPoint(unittest.TestCase):
+    def setUp(self) -> None:
+        self._env_patch = mock.patch.dict(os.environ, {}, clear=False)
+        self._env_patch.start()
+        os.environ.pop("MAAPETIT_HUMANIZE_MOUSE", None)
+        self.addCleanup(self._env_patch.stop)
+
+    def test_instant_or_disabled_or_small_box_returns_exact_center(self) -> None:
+        with mock.patch.object(hum_mod, "active_session", return_value=None):
+            self.assertEqual(jitter_box_point((100, 200, 80, 40)), (140, 220))
+        session = _FakeSession(speed="natural")
+        with mock.patch.object(hum_mod, "active_session", return_value=session):
+            self.assertEqual(jitter_box_point((100, 200, 80, 40), jitter=False), (140, 220))
+            self.assertEqual(jitter_box_point((100, 200, 12, 40)), (106, 220))
+            self.assertEqual(jitter_box_point((100, 200, 80, 14)), (140, 207))
+
+    def test_natural_jitter_stays_within_inner_half_of_box(self) -> None:
+        session = _FakeSession(speed="natural")
+        rng = random.Random(123)
+        box = (100, 200, 80, 40)
+        pts = set()
+        with mock.patch.object(hum_mod, "active_session", return_value=session):
+            for _ in range(100):
+                px, py = jitter_box_point(box, rng=rng)
+                self.assertGreaterEqual(px, 120)
+                self.assertLessEqual(px, 160)
+                self.assertGreaterEqual(py, 210)
+                self.assertLessEqual(py, 230)
+                pts.add((px, py))
+        self.assertGreater(len(pts), 10)
+
+    def test_resolve_speed_env_override(self) -> None:
+        with mock.patch.dict(os.environ, {"MAAPETIT_HUMANIZE_MOUSE": "1"}):
+            self.assertEqual(resolve_motion_speed(None, None), "natural")
+        with mock.patch.dict(os.environ, {"MAAPETIT_HUMANIZE_MOUSE": "0"}):
+            self.assertEqual(resolve_motion_speed(None, _FakeSession(speed="relaxed")), "instant")
+
+
+if __name__ == "__main__":
+    unittest.main()

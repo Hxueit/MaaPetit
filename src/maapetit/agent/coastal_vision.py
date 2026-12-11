@@ -3801,7 +3801,7 @@ class _ReticleServo:
         if post_ret is not None and post_ret.state == "hit" and accept_post(post_ret):
             return _NudgeHit(ret=post_ret, frame=post, rolled_back=False)
 
-        move_fn(runtime.controller, -dx, -dy, humanize=False)
+        move_fn(runtime.controller, -dx, -dy, humanize=False, instant=True)
         runtime.sleep(0.065)
         back = runtime.capture()
         back_ret = detect_reticle(back, (ret.cx, ret.cy))
@@ -4758,13 +4758,29 @@ def aim_and_cast_reticle(
       castable water watching for solid `hit` on every frame. If no fish is in range after the
       sweep, returns off dry land (`red`) onto valid water before releasing as a safe fallback.
 
-    All `relative_camera()` calls here pass `humanize=False`: this is a tight per-frame
-    proportional closed loop against `timeout_s`, and stacking humanized sub-stepping on top
-    of its own corrections would slow convergence and risk timing out the aim.
+    Reticle moves route through `humanize.reticle_camera()`, staying single-shot under
+    `MouseMotionSpeed=Instant` and applying compact smoothstep sub-steps when humanized
+    motion is enabled (immediate rollback nudges remain instant). Time spent smoothing
+    extends the aim deadline by at most 2 s per cast.
     """
     from maapetit.agent.fishing_vision import CENTER_TOAST_ROI, NO_STAMINA_KEYWORDS, set_left_hold
-    from maapetit.agent.navigation.controller import relative_camera
-    from maapetit.agent.task_control import task_time
+    from maapetit.agent.navigation.humanize import resolve_reticle_profile, reticle_camera
+    from maapetit.agent.task_control import active_session, task_time
+
+    smooth_budget_s = 2.0
+
+    def relative_camera(controller: object, dx: int, dy: int, *, instant: bool = False, **_kw: object) -> bool:
+        nonlocal aim_deadline, smooth_budget_s
+        smoothed = not instant and resolve_reticle_profile(None, active_session()) is not None
+        t0 = task_time.monotonic()
+        ok = reticle_camera(controller, int(dx), int(dy), speed="instant" if instant else None)
+        if not ok:
+            servo.clear_history()
+        elif smoothed and smooth_budget_s > 0.0:
+            grant = min(max(0.0, task_time.monotonic() - t0), smooth_budget_s)
+            aim_deadline += grant
+            smooth_budget_s -= grant
+        return ok
 
     strict = mode == "strict"
     track_coastal_target = strict and ocean_side in ("left", "right") and initial_target is not None

@@ -279,9 +279,17 @@ class Runtime:
             self.sleep(post_delay)
         return succeeded
 
-    def click_box(self, box: tuple[int, int, int, int], *, post_delay: float = 0.45) -> bool:
-        x, y, w, h = box
-        return self.click(x + w // 2, y + h // 2, post_delay=post_delay)
+    def click_box(
+        self,
+        box: tuple[int, int, int, int],
+        *,
+        post_delay: float = 0.45,
+        jitter: bool = True,
+    ) -> bool:
+        from maapetit.agent.navigation.humanize import jitter_box_point
+
+        px, py = jitter_box_point(box, jitter=jitter)
+        return self.click(px, py, post_delay=post_delay)
 
     def swipe(
         self,
