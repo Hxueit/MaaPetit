@@ -987,6 +987,18 @@ ROD_ACTION_ROI = (1104, 598, 108, 114)
 # While aiming (holding LMB) or with the line cast in water, jump & Tab hide and
 # the same white fishing-rod action silhouette shifts +70 px to the right (x: 1133 -> 1203).
 ROD_ACTION_ACTIVE_ROI = (1176, 598, 90, 114)
+# Expanded bottom-right window used by `_detect_rod_button_bite` so bright background gold
+# merges into an oversized component and is rejected, while the isolated golden bite disk
+# (center ~1221, 667; ~85x86 in 16:9 or ~85x77 in 16:10) stays cleanly inside bounds.
+ROD_BITE_WINDOW = (1150, 575, 130, 145)
+_ROD_BITE_MIN_AREA = 2800
+_ROD_BITE_BW_RANGE = (66, 96)
+_ROD_BITE_BH_RANGE = (58, 96)
+_ROD_BITE_MIN_GX = 1166
+_ROD_BITE_MIN_GY = 600
+_ROD_BITE_CENTER_X = 1221.0
+_ROD_BITE_MAX_CENTER_DX = 12.0
+_ROD_BITE_MIN_FILL = 0.55
 WHEEL_SEARCH_ROI = (390, 115, 500, 485)
 WHEEL_BADGE_ROI = (1035, 40, 235, 110)
 WHEEL_CENTER_XY = (640, 360)
@@ -1037,6 +1049,7 @@ class BiteHit:
     cc_score: float
     sq_score: float
     box: tuple[int, int, int, int]
+    source: str = "icon"
 
 
 @dataclass(frozen=True)
@@ -1469,9 +1482,8 @@ class FishingVision:
                 )
         return best
 
-    @timed_fn("recognition")
-    def detect_bite(self, frame: Frame) -> BiteHit | None:
-        """Multi-scale shape + color match for the golden hook bite icon.
+    def _detect_bite_icon(self, frame: Frame) -> BiteHit | None:
+        """Multi-scale shape + color match for the floating golden hook bite icon.
 
         Pre-filters `BITE_SEARCH_ROI` at half resolution for compact warm-gold clusters
         (the bite icon is >60% bright golden yellow) and runs exact full-resolution
@@ -1581,6 +1593,66 @@ class FishingVision:
             y1 = min(ch, py + self._max_bite_dim + pad)
             best = self._match_bite_in_crop(crop[y0:y1, x0:x1], rx + x0, ry + y0, best)
         return best
+
+    def _detect_rod_button_bite(self, frame: Frame) -> BiteHit | None:
+        """Fallback bite detector for the solid golden glow on the active bottom-right rod button.
+
+        When the floating hook bubble above the bobber does not appear (e.g. client UI changes),
+        the active circular fishing-rod button at the bottom-right lights up solid golden yellow
+        (never yellow while merely cast in water). Requires a compact, filled golden circular
+        component at the active button slot and confirms the active rod silhouette is present.
+        """
+        if not self.rod_action_ready:
+            return None
+        rx, ry, rw, rh = ROD_BITE_WINDOW
+        if frame.shape[0] < ry + rh or frame.shape[1] < rx + rw:
+            return None
+        crop = frame[ry : ry + rh, rx : rx + rw]
+        hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+        hh = hsv[:, :, 0]
+        s = hsv[:, :, 1]
+        v = hsv[:, :, 2]
+        mask = ((hh >= 18) & (hh <= 38) & (s >= 100) & (v >= 120)).astype(np.uint8) * 255
+        if int(cv2.countNonZero(mask)) < _ROD_BITE_MIN_AREA:
+            return None
+
+        num, _, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+        if num <= 1:
+            return None
+        best_lbl = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+        lx = int(stats[best_lbl, cv2.CC_STAT_LEFT])
+        ly = int(stats[best_lbl, cv2.CC_STAT_TOP])
+        bw = int(stats[best_lbl, cv2.CC_STAT_WIDTH])
+        bh = int(stats[best_lbl, cv2.CC_STAT_HEIGHT])
+        area = int(stats[best_lbl, cv2.CC_STAT_AREA])
+        if area < _ROD_BITE_MIN_AREA:
+            return None
+        if not (_ROD_BITE_BW_RANGE[0] <= bw <= _ROD_BITE_BW_RANGE[1]):
+            return None
+        if not (_ROD_BITE_BH_RANGE[0] <= bh <= _ROD_BITE_BH_RANGE[1]):
+            return None
+        gx = rx + lx
+        gy = ry + ly
+        if gx < _ROD_BITE_MIN_GX or gy < _ROD_BITE_MIN_GY:
+            return None
+        if float(area) < _ROD_BITE_MIN_FILL * float(bw * bh):
+            return None
+        if abs((gx + bw * 0.5) - _ROD_BITE_CENTER_X) > _ROD_BITE_MAX_CENTER_DX:
+            return None
+        if not self.is_fishing_rod_active(frame):
+            return None
+        return BiteHit(
+            scale=1.0,
+            cc_score=0.95,
+            sq_score=0.95,
+            box=(gx, gy, bw, bh),
+            source="rod_button",
+        )
+
+    @timed_fn("recognition")
+    def detect_bite(self, frame: Frame) -> BiteHit | None:
+        """Detect a fish bite via the floating hook icon, falling back to the golden rod button."""
+        return self._detect_bite_icon(frame) or self._detect_rod_button_bite(frame)
 
     def tool_tab_scores(self, frame: Frame) -> tuple[float, float]:
         if self._tool_tab is None:
