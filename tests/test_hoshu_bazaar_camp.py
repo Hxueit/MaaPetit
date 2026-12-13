@@ -53,6 +53,15 @@ class RealShotRegressionTests(unittest.TestCase):
         self.assertFalse(any(abs(f.cx - 710) <= 40 and abs(f.cy - 355) <= 40 for f in fishes), fishes)
         self.assertEqual([f for f in fishes if camp.is_reachable(f, view, camp.CampConfig())], [])
 
+    @unittest.skipUnless(AIM_ONE_FISH.is_file(), "实拍图不存在（CI 环境）")
+    def test_darkened_dusk_pool_keeps_floor_mask_nonempty(self) -> None:
+        # 模拟黄昏/夜间亮度衰减（明度乘 0.55，落到旧硬编码 v>=95 下方）
+        dusk = np.clip(_load(AIM_ONE_FISH).astype(np.float32) * 0.55, 0, 255).astype(np.uint8)
+        water = camp.segment_bazaar_canal(_load(AIM_ONE_FISH))
+        view = camp.analyze_pool(dusk, water=water)
+        self.assertGreater(int(cv2.countNonZero(view.floor)), 50_000)
+        self.assertGreater(int(cv2.countNonZero(view.inner)), 20_000)
+
 
 class ReachAndTargetTests(unittest.TestCase):
     def setUp(self) -> None:

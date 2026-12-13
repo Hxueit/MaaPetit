@@ -131,7 +131,18 @@ def analyze_pool(bgr: Frame, water: Frame | None = None) -> PoolView:
     water = segment_bazaar_canal(bgr) if water is None else water
     hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
     h, v = hsv[:, :, 0], hsv[:, :, 2]
-    floor = ((water > 0) & (h >= 97) & (h <= 102) & (v >= 95) & (v <= 165)).astype(np.uint8) * 255
+    # 自适应池底色域（以水池内缩核的中位 H/V 为锚点），既剔除亮钴蓝池壁又兼容黄昏/夜间光照变化。
+    core = cv2.erode(water, _K_WATER)
+    sample_mask = core > 0 if cv2.countNonZero(core) >= 200 else (water > 0)
+    if np.any(sample_mask):
+        h_med = int(round(float(np.median(h[sample_mask]))))
+        v_med = float(np.median(v[sample_mask]))
+        h_diff = np.abs(h.astype(np.int16) - h_med)
+        v_lo = max(35.0, v_med - 45.0)
+        v_hi = min(230.0, v_med + 40.0)
+        floor = ((water > 0) & (h_diff <= 4) & (v >= v_lo) & (v <= v_hi)).astype(np.uint8) * 255
+    else:
+        floor = np.zeros_like(water)
     floor = cv2.morphologyEx(floor, cv2.MORPH_CLOSE, _K_CLOSE)
     inner = cv2.bitwise_and(cv2.erode(floor, _K_FLOOR), cv2.erode(water, _K_WATER))
     inner[build_bazaar_hud_mask(*inner.shape[:2]) > 0] = 0
@@ -415,10 +426,15 @@ class HoshuBazaarCampAction(CustomAction):
             confirmer.reset()
             statics.reset()
 
+        def reface_pool() -> None:
+            """A/D 横移后角色会侧身面向桥面，轻点 W 顶栏杆将人物朝向转回正前方水池。"""
+            self._hold(adapter, "forward", round(rng.uniform(0.06, 0.09), 3))
+
         def strafe(key: str, secs: float) -> bool:
-            """横移一步并复核正前方仍是水面；否则撤回并锁死该方向。"""
+            """横移一步、轻点 W 回正朝向并复核正前方仍是水面；否则撤回并锁死该方向。"""
             self._hold(adapter, key, secs)
             budget.apply(key, secs)
+            reface_pool()
             moved()
             runtime.sleep(0.25)
             if front_is_water(analyze_pool(runtime.capture())):
@@ -426,6 +442,7 @@ class HoshuBazaarCampAction(CustomAction):
             back = "right" if key == "left" else "left"
             self._hold(adapter, back, secs)
             budget.apply(back, secs)
+            reface_pool()
             budget.locked.add(key)
             runtime.log(f"横移后正前方不再是水面，已撤回并锁定{'左' if key == 'left' else '右'}移。")
             return False
@@ -556,11 +573,15 @@ class HoshuBazaarCampAction(CustomAction):
                 if avoid and self._other_cast(runtime, vision, frame) is not None:
                     continue
 
+                def _detect_reachable_during_aim(img: Frame) -> list[FishShadow]:
+                    aim_view = analyze_pool(img)
+                    return [f for f in detect_camp_fish(img, aim_view) if is_reachable(f, aim_view, cfg)]
+
                 runtime.log(f"锁定可达鱼影（{int(target.cx)},{int(target.cy)}，{target.source}），抛竿……", detail=True)
                 aim = aim_and_cast_reticle(
                     runtime, adapter, coastal, vision,
                     mode="strict", initial_target=target,
-                    fish_detector=lambda img: detect_camp_fish(img),
+                    fish_detector=_detect_reachable_during_aim,
                     cancel_direction="down",
                     abort_check=self._aim_guard(runtime) if avoid else None,
                 )
