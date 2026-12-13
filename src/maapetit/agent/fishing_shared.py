@@ -21,7 +21,7 @@ from maapetit.agent.fishing_vision import (
 )
 from maapetit.agent.img_types import Frame
 from maapetit.agent.navigation import controller as _nav_ctrl
-from maapetit.agent.navigation.humanize import steer_camera
+from maapetit.agent.navigation.humanize import human_pause, steer_camera
 from maapetit.agent.network_recovery import (
     NetworkFatal,
     NetworkOk,
@@ -889,6 +889,9 @@ def finish_cast_and_reel(
             f"第 {cast_idx} 竿检测到咬钩图标（scale={bite_hit.scale:.2f}），自动收线。",
             detail=True,
         )
+        human_pause(runtime.sleep, "bite_react")
+        if runtime.stopped:
+            return CastStopped()
         dismiss_overlay = make_overlay_dismisser(runtime)
 
         def _on_fatal(msg: str) -> None:
@@ -931,7 +934,7 @@ def finish_cast_and_reel(
     if reel_outcome == "network_recovered":
         return CastNetworkRecovered()
 
-    return settle_catch_outcome(
+    outcome = settle_catch_outcome(
         runtime,
         vision,
         detector,
@@ -946,3 +949,6 @@ def finish_cast_and_reel(
         mask_screenshot_uid=mask_screenshot_uid,
         incomplete_reel_log_fmt=policy.incomplete_reel_log_fmt,
     )
+    if isinstance(outcome, CastCaught) and not outcome.stopped and not runtime.stopped:
+        human_pause(runtime.sleep, "post_catch")
+    return outcome

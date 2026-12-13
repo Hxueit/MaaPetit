@@ -349,5 +349,47 @@ class TestJitterPoint(unittest.TestCase):
                 self.assertLessEqual(py, 717)
 
 
+class TestHumanPauseAndSprintCadence(unittest.TestCase):
+    def setUp(self) -> None:
+        self._env_patch = mock.patch.dict(os.environ, {}, clear=False)
+        self._env_patch.start()
+        os.environ.pop("MAAPETIT_HUMANIZE_MOUSE", None)
+        self.addCleanup(self._env_patch.stop)
+
+    def test_human_pause_instant_is_noop(self) -> None:
+        slept: list[float] = []
+        with mock.patch.object(hum_mod, "active_session", return_value=None):
+            d = hum_mod.human_pause(slept.append, "bite_react")
+        self.assertEqual(d, 0.0)
+        self.assertEqual(slept, [])
+
+    def test_human_pause_natural_bounds(self) -> None:
+        session = _FakeSession(speed="natural")
+        rng = random.Random(123)
+        slept: list[float] = []
+        with mock.patch.object(hum_mod, "active_session", return_value=session):
+            for kind, (lo, _mode, hi) in hum_mod.HUMAN_PAUSE_PRESETS["natural"].items():
+                slept.clear()
+                for _ in range(40):
+                    d = hum_mod.human_pause(slept.append, kind, rng=rng)
+                    self.assertGreaterEqual(d, lo)
+                    self.assertLessEqual(d, hi)
+                self.assertEqual(len(slept), 40)
+
+    def test_patrol_sprint_cadence_instant_always_true_and_natural_alternates(self) -> None:
+        cadence_inst = hum_mod.PatrolSprintCadence()
+        with mock.patch.object(hum_mod, "active_session", return_value=None):
+            for t in range(0, 200, 5):
+                self.assertTrue(cadence_inst.allow(float(t)))
+
+        session = _FakeSession(speed="natural")
+        cadence_nat = hum_mod.PatrolSprintCadence(rng=random.Random(7))
+        seen: set[bool] = set()
+        with mock.patch.object(hum_mod, "active_session", return_value=session):
+            for t in range(0, 120, 2):
+                seen.add(cadence_nat.allow(float(t)))
+        self.assertEqual(seen, {True, False})
+
+
 if __name__ == "__main__":
     unittest.main()

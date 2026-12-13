@@ -118,6 +118,7 @@ from maapetit.agent.inland_fishing_vision import (
 )
 from maapetit.agent.navigation.beacon_nav import SPRINT_GLOW_ROI, VK_LSHIFT, _is_sprinting
 from maapetit.agent.navigation.controller import ForegroundInput, relative_camera
+from maapetit.agent.navigation.humanize import human_pause, steer_camera
 from maapetit.agent.navigation.line_contour import (
     LineContour2DPlan,
     plan_white_line_contour_2d,
@@ -1017,6 +1018,10 @@ def _fish_confirmed_target(
         f"沿线发现并确认{gold_tag}鱼影（位置 {int(cur_target.cx)},{int(cur_target.cy)}，距 {int(cur_target.dist_to_player)}px），开始闭环瞄准抛竿。",
         detail=True,
     )
+    human_pause(runtime.sleep, "pre_cast")
+    if runtime.stopped:
+        counters.stop_reason = "手动停止"
+        return _FishAttemptOutcome("stopped")
 
     while True:
         if _timed_stop_pending():
@@ -1553,7 +1558,7 @@ def run_inland_lake_fishing(
 
     patrol = _ContinuousLinePatrol(
         plan_fn=_plan_frame,
-        camera_move_fn=lambda *a, **kw: relative_camera(*a, **kw),
+        camera_move_fn=lambda ctrl, dx, dy: steer_camera(ctrl, int(dx), int(dy), dispatch=relative_camera),
         sunrise_h=sunrise_h,
         sunset_h=sunset_h,
     )

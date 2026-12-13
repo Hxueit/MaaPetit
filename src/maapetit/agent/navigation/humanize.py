@@ -420,3 +420,81 @@ def jitter_box_point(
     ox = max(-max_ox, min(max_ox, rand.gauss(0.0, sigma)))
     oy = max(-max_oy, min(max_oy, rand.gauss(0.0, sigma)))
     return int(round(cx + ox)), int(round(cy + oy))
+
+
+# Triangular (low, mode, high) human reaction/rhythm pauses in seconds, keyed by
+# `MouseMotionSpeed`. `"instant"` returns 0.0 (no sleep) so instant mode and unit tests stay unchanged.
+HUMAN_PAUSE_PRESETS: dict[str, dict[str, tuple[float, float, float]]] = {
+    "brisk": {
+        "bite_react": (0.10, 0.16, 0.25),
+        "pre_cast": (0.12, 0.20, 0.34),
+        "post_catch": (0.15, 0.25, 0.42),
+    },
+    "natural": {
+        "bite_react": (0.15, 0.24, 0.38),
+        "pre_cast": (0.22, 0.38, 0.65),
+        "post_catch": (0.30, 0.50, 0.88),
+    },
+    "relaxed": {
+        "bite_react": (0.20, 0.32, 0.48),
+        "pre_cast": (0.35, 0.58, 0.95),
+        "post_catch": (0.45, 0.75, 1.25),
+    },
+}
+
+
+def human_pause(
+    sleep_fn: Callable[[float], object],
+    kind: str,
+    *,
+    speed: str | None = None,
+    rng: random.Random | None = None,
+) -> float:
+    """Sleep a bounded triangular reaction/rhythm pause when `MouseMotionSpeed != instant`."""
+    resolved = resolve_motion_speed(speed, active_session())
+    spec = HUMAN_PAUSE_PRESETS.get(resolved, {}).get(kind)
+    if spec is None:
+        return 0.0
+    lo, mode, hi = spec
+    rand = rng if rng is not None else random
+    delay = float(rand.triangular(lo, hi, mode))
+    if delay > 0.0:
+        sleep_fn(delay)
+    return delay
+
+
+class PatrolSprintCadence:
+    """Alternate naturally between sprint bursts and relaxed walking during patrol.
+
+    Always returns True under `MouseMotionSpeed=Instant` so instant mode and existing
+    unit tests remain deterministic.
+    """
+
+    _PHASE_RANGES: dict[str, tuple[tuple[float, float], tuple[float, float]]] = {
+        "brisk": ((18.0, 34.0), (8.0, 15.0)),
+        "natural": ((14.0, 26.0), (11.0, 22.0)),
+        "relaxed": ((9.0, 18.0), (15.0, 30.0)),
+    }
+
+    def __init__(self, *, speed: str | None = None, rng: random.Random | None = None) -> None:
+        self._speed = speed
+        self._rng = rng
+        self._sprinting = True
+        self._next_switch_at: float | None = None
+
+    def allow(self, now: float) -> bool:
+        resolved = resolve_motion_speed(self._speed, active_session())
+        ranges = self._PHASE_RANGES.get(resolved)
+        if ranges is None:
+            return True
+        rand = self._rng if self._rng is not None else random
+        if self._next_switch_at is None:
+            self._sprinting = rand.random() < 0.6
+            lo, hi = ranges[0] if self._sprinting else ranges[1]
+            self._next_switch_at = now + rand.uniform(lo, hi)
+            return self._sprinting
+        if now >= self._next_switch_at:
+            self._sprinting = not self._sprinting
+            lo, hi = ranges[0] if self._sprinting else ranges[1]
+            self._next_switch_at = now + rand.uniform(lo, hi)
+        return self._sprinting

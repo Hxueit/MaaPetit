@@ -152,7 +152,7 @@ from maapetit.agent.food_vision import FoodVision, dismiss_overeat_confirm
 from maapetit.agent.game_keys import Binding
 from maapetit.agent.navigation import controller as _nav_ctrl
 from maapetit.agent.navigation.controller import ForegroundInput
-from maapetit.agent.navigation.humanize import steer_camera
+from maapetit.agent.navigation.humanize import PatrolSprintCadence, human_pause, steer_camera
 from maapetit.agent.navigation.idle_rest import (
     compute_lift_chunks,
     resolve_idle_coast_rest_policy,
@@ -3478,6 +3478,8 @@ class CoastalFishingAction(CustomAction):
         retract_attempts = 0
         rejected_verify_count = 0
 
+        sprint_cadence = PatrolSprintCadence()
+
         def _sync_sprint(
             cur_frame: Frame,
             cur_now: float,
@@ -3492,6 +3494,8 @@ class CoastalFishingAction(CustomAction):
             # 码头、拐角、卡阻、丢海、绕行都只影响走位，不再关 Shift。
             if always_sprint and not want and reason != "fish":
                 return
+            if want and not always_sprint and not sprint_cadence.allow(cur_now):
+                want = False
             if sprint_sync.sync(
                 cur_frame,
                 cur_now,
@@ -4393,6 +4397,9 @@ class CoastalFishingAction(CustomAction):
                                 aim_res: AimResult | None = None
                                 aim_extra_meta: dict[str, str] = {}
                                 loop_outcome: CastReelOutcome | _AimCancelled | _CastLoopStop | _CastTargetLost
+                                human_pause(runtime.sleep, "pre_cast")
+                                if runtime.stopped:
+                                    return False
                                 while True:
                                     if _timed_stop_pending():
                                         loop_outcome = CastDurationReached()
