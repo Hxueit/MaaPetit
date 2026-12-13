@@ -99,9 +99,11 @@ _POLICY = CastReelPolicy(
 @dataclass(frozen=True)
 class CampConfig:
     min_fish_y: float = 215.0           # 桥上最远抛竿落点约 y≈237，留 ~20px 余量
-    front_half_width: float = 180.0     # |x-640| 内视为正前方，原地抛竿
+    front_half_width: float = 210.0     # |x-640| 内视为正前方，原地抛竿
     strafe_step_s: tuple[float, float] = (0.10, 0.16)
     max_strafe_s: float = 0.45          # 单侧累计横移时长上限（秒）
+    reface_gap_s: tuple[float, float] = (0.08, 0.12)
+    reface_hold_s: tuple[float, float] = (0.26, 0.34)
     reaction_s: tuple[float, float] = (0.8, 2.2)
     fidget_after_s: tuple[float, float] = (150.0, 300.0)
     confirm_frames: int = 2
@@ -427,8 +429,10 @@ class HoshuBazaarCampAction(CustomAction):
             statics.reset()
 
         def reface_pool() -> None:
-            """A/D 横移后角色会侧身面向桥面，轻点 W 顶栏杆将人物朝向转回正前方水池。"""
-            self._hold(adapter, "forward", round(rng.uniform(0.06, 0.09), 3))
+            """A/D 横移后角色会侧身面向桥面：先短停卸掉侧移惯性，再按 W 顶栏杆 0.26–0.34s 完整转回面朝水池。"""
+            runtime.sleep(round(rng.uniform(*cfg.reface_gap_s), 3))
+            self._hold(adapter, "forward", round(rng.uniform(*cfg.reface_hold_s), 3))
+            runtime.sleep(0.12)
 
         def strafe(key: str, secs: float) -> bool:
             """横移一步、轻点 W 回正朝向并复核正前方仍是水面；否则撤回并锁死该方向。"""
@@ -591,6 +595,7 @@ class HoshuBazaarCampAction(CustomAction):
                     break
                 if aim.status == "cancelled":
                     skip_zones.append((target.cx, target.cy, last_activity + 8.0))
+                    reface_pool()
                     continue
                 if aim.status == "stamina":
                     res = try_fallback_eat(runtime, food, aim.frame if aim.frame is not None else frame,

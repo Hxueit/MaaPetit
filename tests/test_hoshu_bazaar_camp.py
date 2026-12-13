@@ -104,8 +104,8 @@ class ConfirmAndStaticTests(unittest.TestCase):
 class StrafeBudgetTests(unittest.TestCase):
     def test_front_fish_needs_no_move(self) -> None:
         b = camp.StrafeBudget(max_s=0.45)
-        self.assertIsNone(b.plan(640 + 180, camp.CampConfig(), random.Random(1)))
-        self.assertIsNone(b.plan(640 - 175, camp.CampConfig(), random.Random(1)))
+        self.assertIsNone(b.plan(640 + 210, camp.CampConfig(), random.Random(1)))
+        self.assertIsNone(b.plan(640 - 205, camp.CampConfig(), random.Random(1)))
 
     def test_cumulative_cap_blocks_walking_off_bridge(self) -> None:
         cfg, rng, b = camp.CampConfig(), random.Random(7), camp.StrafeBudget(max_s=0.45)
