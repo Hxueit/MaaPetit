@@ -476,5 +476,17 @@
   "option.ShopBuy_Loops.case.custom": "Custom Loop Count",
   "option.ShopBuy_CustomLoops.label": "Custom Loop Count",
   "option.ShopBuy_CustomLoops.input.custom_loops.label": "Loop Count",
-  "option.ShopBuy_CustomLoops.input.custom_loops.pattern_msg": "Please enter a positive integer between 1 and 999."
+  "option.ShopBuy_CustomLoops.input.custom_loops.pattern_msg": "Please enter a positive integer between 1 and 999.",
+  "group.hoshu.label": "Hoshu",
+  "group.hoshu.description": "Personal and experimental automations",
+  "task.hoshu_bazaar_camp.label": "Bazaar Bridge Pool Camping",
+  "task.hoshu_bazaar_camp.description": "Stand at the middle of the Galactic Bazaar bridge against the railing, facing the pool from above, then start. Never leaves the bridge or turns around: casts only at reachable near/mid fish, takes small bounded A/D side-steps for off-center fish, waits politely while other players are fishing the pool, and stops on exhausted multiplayer vitality, full bag, or the max run time.",
+  "option.Hoshu_Camp_MaxMinutes.label": "Max Run Time",
+  "option.Hoshu_Camp_MaxMinutes.description": "Counts active run time only (pauses excluded); stops safely after the current cast.",
+  "option.Hoshu_Camp_MaxMinutes.case.unlimited": "Unlimited",
+  "option.Hoshu_Camp_MaxMinutes.case.30": "30 min",
+  "option.Hoshu_Camp_MaxMinutes.case.45": "45 min (Recommended)",
+  "option.Hoshu_Camp_MaxMinutes.case.60": "60 min",
+  "option.Hoshu_Camp_MaxMinutes.case.90": "90 min",
+  "option.Hoshu_Camp_AvoidCompetition.description": "Waits in place while another player's bobber or line is in the pool instead of competing for the same fish."
 }

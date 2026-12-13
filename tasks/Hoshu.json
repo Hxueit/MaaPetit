@@ -1,0 +1,187 @@
+{
+  "group": [
+    {
+      "name": "hoshu",
+      "label": "$group.hoshu.label",
+      "description": "$group.hoshu.description",
+      "icon": "Sparkles"
+    }
+  ],
+  "option": {
+    "Hoshu_Camp_MaxMinutes": {
+      "type": "select",
+      "label": "$option.Hoshu_Camp_MaxMinutes.label",
+      "description": "$option.Hoshu_Camp_MaxMinutes.description",
+      "default_case": "45",
+      "cases": [
+        {
+          "name": "unlimited",
+          "label": "$option.Hoshu_Camp_MaxMinutes.case.unlimited",
+          "pipeline_override": {
+            "Hoshu_BazaarBridgeCamp": {
+              "custom_action_param": {
+                "max_minutes": 0
+              }
+            }
+          }
+        },
+        {
+          "name": "30",
+          "label": "$option.Hoshu_Camp_MaxMinutes.case.30",
+          "pipeline_override": {
+            "Hoshu_BazaarBridgeCamp": {
+              "custom_action_param": {
+                "max_minutes": 30
+              }
+            }
+          }
+        },
+        {
+          "name": "45",
+          "label": "$option.Hoshu_Camp_MaxMinutes.case.45",
+          "pipeline_override": {
+            "Hoshu_BazaarBridgeCamp": {
+              "custom_action_param": {
+                "max_minutes": 45
+              }
+            }
+          }
+        },
+        {
+          "name": "60",
+          "label": "$option.Hoshu_Camp_MaxMinutes.case.60",
+          "pipeline_override": {
+            "Hoshu_BazaarBridgeCamp": {
+              "custom_action_param": {
+                "max_minutes": 60
+              }
+            }
+          }
+        },
+        {
+          "name": "90",
+          "label": "$option.Hoshu_Camp_MaxMinutes.case.90",
+          "pipeline_override": {
+            "Hoshu_BazaarBridgeCamp": {
+              "custom_action_param": {
+                "max_minutes": 90
+              }
+            }
+          }
+        }
+      ]
+    },
+    "Hoshu_Camp_AutoEat": {
+      "type": "switch",
+      "label": "$option.Fishing_AutoEat.label",
+      "default_case": "Yes",
+      "cases": [
+        {
+          "name": "Yes",
+          "label": "$option.common.on_recommended",
+          "pipeline_override": {
+            "Hoshu_BazaarBridgeCamp": {
+              "custom_action_param": {
+                "auto_eat": true
+              }
+            }
+          }
+        },
+        {
+          "name": "No",
+          "label": "$option.common.off",
+          "pipeline_override": {
+            "Hoshu_BazaarBridgeCamp": {
+              "custom_action_param": {
+                "auto_eat": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    "Hoshu_Camp_AvoidCompetition": {
+      "type": "switch",
+      "label": "$option.BazaarFishing_AvoidCompetition.label",
+      "description": "$option.Hoshu_Camp_AvoidCompetition.description",
+      "default_case": "Yes",
+      "cases": [
+        {
+          "name": "Yes",
+          "label": "$option.common.on_recommended",
+          "pipeline_override": {
+            "Hoshu_BazaarBridgeCamp": {
+              "custom_action_param": {
+                "avoid_competition": true
+              }
+            }
+          }
+        },
+        {
+          "name": "No",
+          "label": "$option.common.off",
+          "pipeline_override": {
+            "Hoshu_BazaarBridgeCamp": {
+              "custom_action_param": {
+                "avoid_competition": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    "Hoshu_Camp_RecordHarvest": {
+      "type": "switch",
+      "label": "$option.Fishing_RecordHarvest.label",
+      "description": "$option.Fishing_RecordHarvest.description",
+      "default_case": "Yes",
+      "cases": [
+        {
+          "name": "Yes",
+          "label": "$option.common.on_recommended",
+          "pipeline_override": {
+            "Hoshu_BazaarBridgeCamp": {
+              "custom_action_param": {
+                "record_harvest": true
+              }
+            }
+          }
+        },
+        {
+          "name": "No",
+          "label": "$option.common.off",
+          "pipeline_override": {
+            "Hoshu_BazaarBridgeCamp": {
+              "custom_action_param": {
+                "record_harvest": false
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "task": [
+    {
+      "name": "hoshu_bazaar_camp",
+      "label": "$task.hoshu_bazaar_camp.label",
+      "description": "$task.hoshu_bazaar_camp.description",
+      "group": [
+        "hoshu"
+      ],
+      "default_check": false,
+      "entry": "Hoshu_BazaarBridgeCamp",
+      "controller": [
+        "petit_windows",
+        "petit_linux_gamescope",
+        "petit_linux_portal"
+      ],
+      "option": [
+        "Hoshu_Camp_MaxMinutes",
+        "Hoshu_Camp_AutoEat",
+        "Hoshu_Camp_AvoidCompetition",
+        "Hoshu_Camp_RecordHarvest"
+      ]
+    }
+  ]
+}

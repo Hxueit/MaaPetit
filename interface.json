@@ -156,7 +156,8 @@
     "tasks/Daily.json",
     "tasks/Exploration.json",
     "tasks/Presets.json",
-    "tasks/AutoRecovery.json"
+    "tasks/AutoRecovery.json",
+    "tasks/Hoshu.json"
   ],
   "task": []
 }

@@ -1,0 +1,18 @@
+{
+  "Hoshu_BazaarBridgeCamp": {
+    "recognition": "DirectHit",
+    "action": "Custom",
+    "custom_action": "maapetit.hoshu_bazaar_camp",
+    "custom_action_param": {
+      "max_minutes": 45,
+      "auto_eat": true,
+      "avoid_competition": true,
+      "record_harvest": true,
+      "min_fish_y": 215,
+      "max_strafe_s": 0.45,
+      "bite_timeout": 18.0,
+      "reel_timeout": 45.0
+    },
+    "timeout": 7200000
+  }
+}

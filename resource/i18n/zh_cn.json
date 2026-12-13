@@ -476,5 +476,17 @@
   "option.ShopBuy_Loops.case.custom": "自定义循环次数",
   "option.ShopBuy_CustomLoops.label": "自定义循环次数",
   "option.ShopBuy_CustomLoops.input.custom_loops.label": "循环次数",
-  "option.ShopBuy_CustomLoops.input.custom_loops.pattern_msg": "请输入 1 到 999 之间的正整数。"
+  "option.ShopBuy_CustomLoops.input.custom_loops.pattern_msg": "请输入 1 到 999 之间的正整数。",
+  "group.hoshu.label": "Hoshu功能",
+  "group.hoshu.description": "个人定制与实验性自动化功能",
+  "task.hoshu_bazaar_camp.label": "星空街市桥上蹲池自动钓鱼",
+  "task.hoshu_bazaar_camp.description": "手动站到星空街市拱桥中央紧靠栏杆、俯视面向水池后启动。全程不下桥、不转身：只钓中近区可达鱼影，偏左右时 A/D 限幅轻移，池内有他人下杆时礼让等待；联机生机值耗尽、背包已满或到达最长挂机时长时自动停止。",
+  "option.Hoshu_Camp_MaxMinutes.label": "最长挂机时长",
+  "option.Hoshu_Camp_MaxMinutes.description": "按实际运行时间计（暂停不计入），到时收竿后安全停止。",
+  "option.Hoshu_Camp_MaxMinutes.case.unlimited": "不限",
+  "option.Hoshu_Camp_MaxMinutes.case.30": "30 分钟",
+  "option.Hoshu_Camp_MaxMinutes.case.45": "45 分钟（推荐）",
+  "option.Hoshu_Camp_MaxMinutes.case.60": "60 分钟",
+  "option.Hoshu_Camp_MaxMinutes.case.90": "90 分钟",
+  "option.Hoshu_Camp_AvoidCompetition.description": "池内检测到其他玩家的浮漂或鱼线时原地等待，不与他人抢同一池鱼。"
 }
